@@ -39,6 +39,7 @@ dependencies:
   intl: ^0.20.3
   dropdown_search: 7.0.0
   avatar_glow: ^3.0.1
+  get: ^4.7.3
 
 dev_dependencies:
   flutter_test:

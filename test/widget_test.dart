@@ -1,54 +1,105 @@
-import 'package:dropdown_search/dropdown_search.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:intl/date_symbol_data_local.dart';
+import 'package:get/get.dart';
+import 'package:kontak_kita/controllers/counter_controller.dart';
 import 'package:kontak_kita/main.dart';
-import 'package:kontak_kita/models/contact_model.dart';
+import 'package:kontak_kita/pages/counter_builder_page.dart';
 
 void main() {
-  setUpAll(() async {
-    await initializeDateFormatting('id_ID', null);
+  tearDown(() {
+    Get.reset();
   });
 
-  test('generateDummyContacts produces at least 15 valid contacts', () {
-    final contacts = Contact.generateDummyContacts(count: 18);
-    expect(contacts.length, greaterThanOrEqualTo(15));
-    for (final contact in contacts) {
-      expect(contact.name, isNotEmpty);
-      expect(contact.phone, isNotEmpty);
-      expect(contact.email, contains('@'));
-      expect(Contact.categories, contains(contact.category));
-    }
+  test('CounterController manages Obx and GetBuilder states independently', () {
+    final controller = CounterController();
+
+    expect(controller.countObs.value, 0);
+    expect(controller.countBuilder, 0);
+
+    controller.incrementObs();
+    expect(controller.countObs.value, 1);
+    expect(controller.countBuilder, 0);
+
+    controller.decrementObs();
+    expect(controller.countObs.value, 0);
+    // Tidak turun di bawah 0
+    controller.decrementObs();
+    expect(controller.countObs.value, 0);
+
+    controller.incrementBuilder();
+    controller.incrementBuilder();
+    expect(controller.countBuilder, 2);
+
+    controller.resetBuilder();
+    expect(controller.countBuilder, 0);
   });
 
-  testWidgets('KontakKita navigates between Kontak, Cari, and Profil tabs',
+  testWidgets(
+      'Obx page updates reactively, shows milestone snackbar & reset dialog, and navigates to GetBuilder page',
       (WidgetTester tester) async {
-    await tester.pumpWidget(const KontakKitaApp());
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpWidget(const MyApp());
 
-    expect(find.text('KontakKita'), findsOneWidget);
-    expect(find.text('Daftar Kontak'), findsOneWidget);
-    expect(find.textContaining('Ditambahkan pada:'), findsWidgets);
+    // Halaman awal adalah CounterObxPage dengan angka 0
+    expect(find.text('Counter GetX — Obx'), findsOneWidget);
+    expect(find.text('0'), findsOneWidget);
 
-    // Tap tab Cari
-    await tester.tap(find.text('Cari'));
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Cari Kontak'), findsOneWidget);
-    expect(find.text('Kategori Kontak'), findsOneWidget);
-
-    // Buka DropdownSearch dan pilih kategori Keluarga
-    await tester.tap(find.byType(DropdownSearch<String>));
+    // Tambah dan Kurang pada halaman Obx
+    await tester.tap(find.text('Tambah'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.tap(find.text('Keluarga').last);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(find.textContaining('(Keluarga)'), findsOneWidget);
+    expect(find.text('1'), findsOneWidget);
 
-    // Tap tab Profil
-    await tester.tap(find.text('Profil'));
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Profil Saya'), findsOneWidget);
-    expect(find.text('Sistem Informasi'), findsOneWidget);
-    expect(find.text('Mobile Programming'), findsOneWidget);
+    await tester.tap(find.text('Kurang'));
+    await tester.pump();
+    expect(find.text('0'), findsOneWidget);
+
+    // Pastikan tidak memicu snackbar pada 0, lalu tekan Tambah hingga 10
+    for (int i = 0; i < 10; i++) {
+      await tester.tap(find.text('Tambah'));
+      await tester.pump();
+    }
+    expect(find.text('10'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Selamat!'), findsOneWidget);
+    expect(find.text('Counter telah mencapai angka 10'), findsOneWidget);
+
+    // Tunggu snackbar selesai agar overlay bersih sebelum dialog
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+
+    // Uji dialog konfirmasi reset: Batal dulu, lalu Ya, Reset
+    await tester.tap(find.text('Reset'));
+    await tester.pumpAndSettle();
+    expect(find.text('Konfirmasi Reset'), findsOneWidget);
+    expect(find.text('Yakin reset?'), findsOneWidget);
+
+    await tester.tap(find.text('Batal'));
+    await tester.pumpAndSettle();
+    expect(find.text('10'), findsOneWidget);
+
+    await tester.tap(find.text('Reset'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ya, Reset'));
+    await tester.pumpAndSettle();
+    expect(find.text('0'), findsOneWidget);
+
+    // Navigasi ke halaman GetBuilder
+    await tester.tap(find.text('Pindah ke Halaman GetBuilder'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CounterBuilderPage), findsOneWidget);
+    expect(find.text('Counter GetX — GetBuilder'), findsOneWidget);
+    expect(find.text('0'), findsOneWidget);
+
+    // Tambah di halaman GetBuilder hingga 10 dan cek snackbar
+    for (int i = 0; i < 10; i++) {
+      await tester.tap(find.text('Tambah'));
+      await tester.pump();
+    }
+    expect(find.text('10'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Selamat!'), findsOneWidget);
+    expect(find.text('Counter telah mencapai angka 10'), findsOneWidget);
+
+    // Tunggu snackbar selesai sebelum test berakhir
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
   });
 }
