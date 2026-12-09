@@ -1,105 +1,122 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:kontak_kita/controllers/counter_controller.dart';
+import 'package:get_storage/get_storage.dart';
+import 'package:kontak_kita/app/modules/detail_item/detail_item_view.dart';
+import 'package:kontak_kita/app/modules/list_item/list_item_view.dart';
+import 'package:kontak_kita/app/modules/settings/settings_controller.dart';
+import 'package:kontak_kita/app/modules/settings/settings_view.dart';
+import 'package:kontak_kita/app/routes/app_routes.dart';
 import 'package:kontak_kita/main.dart';
-import 'package:kontak_kita/pages/counter_builder_page.dart';
 
 void main() {
-  tearDown(() {
+  late Directory tempDir;
+
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    tempDir = Directory.systemTemp.createTempSync('get_storage_test_');
+
+    const pathProviderChannel = MethodChannel('plugins.flutter.io/path_provider');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(pathProviderChannel, (MethodCall call) async {
+      return tempDir.path;
+    });
+
+    await GetStorage.init();
+  });
+
+  setUp(() async {
+    await GetStorage().erase();
     Get.reset();
   });
 
-  test('CounterController manages Obx and GetBuilder states independently', () {
-    final controller = CounterController();
-
-    expect(controller.countObs.value, 0);
-    expect(controller.countBuilder, 0);
-
-    controller.incrementObs();
-    expect(controller.countObs.value, 1);
-    expect(controller.countBuilder, 0);
-
-    controller.decrementObs();
-    expect(controller.countObs.value, 0);
-    // Tidak turun di bawah 0
-    controller.decrementObs();
-    expect(controller.countObs.value, 0);
-
-    controller.incrementBuilder();
-    controller.incrementBuilder();
-    expect(controller.countBuilder, 2);
-
-    controller.resetBuilder();
-    expect(controller.countBuilder, 0);
+  tearDownAll(() {
+    if (tempDir.existsSync()) {
+      tempDir.deleteSync(recursive: true);
+    }
   });
 
   testWidgets(
-      'Obx page updates reactively, shows milestone snackbar & reset dialog, and navigates to GetBuilder page',
+      'Navigasi Home -> ListItem (via ListItemBinding) -> DetailItem (via Get.arguments)',
       (WidgetTester tester) async {
     await tester.pumpWidget(const MyApp());
 
-    // Halaman awal adalah CounterObxPage dengan angka 0
-    expect(find.text('Counter GetX — Obx'), findsOneWidget);
-    expect(find.text('0'), findsOneWidget);
+    // Beranda tampil
+    expect(find.text('Beranda GetX'), findsOneWidget);
+    expect(find.text('Lihat Daftar Modul & Produk'), findsOneWidget);
 
-    // Tambah dan Kurang pada halaman Obx
-    await tester.tap(find.text('Tambah'));
-    await tester.pump();
-    expect(find.text('1'), findsOneWidget);
-
-    await tester.tap(find.text('Kurang'));
-    await tester.pump();
-    expect(find.text('0'), findsOneWidget);
-
-    // Pastikan tidak memicu snackbar pada 0, lalu tekan Tambah hingga 10
-    for (int i = 0; i < 10; i++) {
-      await tester.tap(find.text('Tambah'));
-      await tester.pump();
-    }
-    expect(find.text('10'), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('Selamat!'), findsOneWidget);
-    expect(find.text('Counter telah mencapai angka 10'), findsOneWidget);
-
-    // Tunggu snackbar selesai agar overlay bersih sebelum dialog
-    await tester.pump(const Duration(seconds: 3));
+    // Navigasi ke ListItemView (/list-item)
+    await tester.tap(find.text('Lihat Daftar Modul & Produk'));
     await tester.pumpAndSettle();
 
-    // Uji dialog konfirmasi reset: Batal dulu, lalu Ya, Reset
-    await tester.tap(find.text('Reset'));
-    await tester.pumpAndSettle();
-    expect(find.text('Konfirmasi Reset'), findsOneWidget);
-    expect(find.text('Yakin reset?'), findsOneWidget);
+    expect(find.byType(ListItemView), findsOneWidget);
+    expect(find.text('Katalog Modul Belajar'), findsOneWidget);
+    expect(find.text('Mastering Flutter & Dart Dasar'), findsOneWidget);
+    expect(find.text('GetX State, Route & Dependency'), findsOneWidget);
 
-    await tester.tap(find.text('Batal'));
+    // Tap item kedua untuk navigasi ke DetailItemView dengan arguments
+    await tester.tap(find.text('GetX State, Route & Dependency'));
     await tester.pumpAndSettle();
-    expect(find.text('10'), findsOneWidget);
 
-    await tester.tap(find.text('Reset'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Ya, Reset'));
-    await tester.pumpAndSettle();
-    expect(find.text('0'), findsOneWidget);
+    expect(find.byType(DetailItemView), findsOneWidget);
+    expect(find.text('Detail Modul'), findsOneWidget);
+    expect(find.text('MOD-02'), findsOneWidget);
+    expect(find.text('Rp 75.000'), findsOneWidget);
+    expect(find.text('State Management'), findsOneWidget);
+  });
 
-    // Navigasi ke halaman GetBuilder
-    await tester.tap(find.text('Pindah ke Halaman GetBuilder'));
-    await tester.pumpAndSettle();
-    expect(find.byType(CounterBuilderPage), findsOneWidget);
-    expect(find.text('Counter GetX — GetBuilder'), findsOneWidget);
-    expect(find.text('0'), findsOneWidget);
+  testWidgets('DetailItemView menangani Get.arguments null dengan aman',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(const MyApp());
 
-    // Tambah di halaman GetBuilder hingga 10 dan cek snackbar
-    for (int i = 0; i < 10; i++) {
-      await tester.tap(find.text('Tambah'));
-      await tester.pump();
-    }
-    expect(find.text('10'), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('Selamat!'), findsOneWidget);
-    expect(find.text('Counter telah mencapai angka 10'), findsOneWidget);
-
-    // Tunggu snackbar selesai sebelum test berakhir
-    await tester.pump(const Duration(seconds: 3));
+    Get.toNamed(Routes.DETAIL_ITEM);
     await tester.pumpAndSettle();
+
+    expect(find.byType(DetailItemView), findsOneWidget);
+    expect(find.text('Data modul tidak ditemukan'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Pengaturan Mode Gelap dan Notifikasi tersimpan di GetStorage dan tetap bertahan setelah restart',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(const MyApp());
+
+    // Buka halaman Pengaturan
+    await tester.tap(find.text('Pengaturan Aplikasi'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsView), findsOneWidget);
+
+    // Kondisi awal: Mode Gelap false, Notifikasi true
+    expect(GetStorage().read<bool>(SettingsController.darkModeKey), isNull);
+
+    // Aktifkan Mode Gelap dan matikan Notifikasi
+    await tester.tap(find.text('Mode Gelap'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Notifikasi Pengingat Belajar'));
+    await tester.pumpAndSettle();
+
+    expect(GetStorage().read<bool>(SettingsController.darkModeKey), isTrue);
+    expect(
+      GetStorage().read<bool>(SettingsController.notificationKey),
+      isFalse,
+    );
+    expect(Get.isDarkMode, isTrue);
+
+    // Simulasikan restart penuh aplikasi (reset GetX & mount ulang MyApp)
+    Get.reset();
+    await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
+
+    final GetMaterialApp appAfterRestart =
+        tester.widget<GetMaterialApp>(find.byType(GetMaterialApp));
+    expect(appAfterRestart.themeMode, ThemeMode.dark);
+
+    // Buka Pengaturan lagi dan pastikan switch memuat nilai tersimpan
+    await tester.tap(find.text('Pengaturan Aplikasi'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tema: Gelap • Notifikasi: Nonaktif'), findsOneWidget);
   });
 }
